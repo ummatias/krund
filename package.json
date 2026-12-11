@@ -7,10 +7,14 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "node --watch server/server.js",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js",
+    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.js"
   },
   "dependencies": {
     "three": "^0.187.0",
     "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
   }
 }

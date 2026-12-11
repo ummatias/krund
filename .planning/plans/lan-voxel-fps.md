@@ -240,3 +240,98 @@ There's no data layer (the database is out of scope), so the "data layer tests" 
 | Movement validation rejecting legit bunny-hop and step-ups | Generous tolerance, tests with real physics output, rate-limited corrections |
 | Performance of the world mesh | Single static mesh (about 100k verts), `MeshBasicMaterial` with vertex colours, no shadows |
 | Firewall blocks port 3000 | README section plus the LAN URL printed at startup |
+
+---
+
+## Phase 8: Bots and reflex sights (added 2026-12-10 after play-testing)
+
+**Spec**: user stories 7–8, edge cases 14–18 in `.planning/specs/lan-voxel-fps.md`.
+
+### Components
+
+| Component | Type | Purpose |
+|---|---|---|
+| `BotBrain` | server module (`server/bots.js`) | Pure per-bot decision function: perception (nearest visible enemy via voxel raycast), reaction timer, aim error that shrinks while tracking, wander target, strafe, fire and reload intents. Driven by injected `now`/`rng`, no I/O. |
+| `Game` bot support | server rules (`server/game.js`) | `addBot` / `removeBot` / bot difficulty, slot eviction, host never a bot, bots removed when the last human leaves. Each tick: run brains, then apply each bot's movement through `physics.step` and its shots through the same `#onShoot` path as humans. |
+| Protocol | shared (`shared/protocol.js`, `shared/constants.js`) | `HOST_ADD_BOT`, `HOST_REMOVE_BOT`, `HOST_BOT_DIFFICULTY`; `BOT_DIFFICULTY` table; `bot` and `bot_difficulty` fields in `scores`/`welcome`/player info. |
+| Reflex sight model | client (`client/js/weapon-models.js`) | `REFLEX_SIGHT_WEAPONS` set and a `reflex` part group (housing, window frame, unlit red dot). Each model exposes `userData.sight` (the eye point it aims through). |
+| Viewmodel ADS alignment | client (`client/js/viewmodel.js`) | ADS position computed from the model's `userData.sight` so the dot lands on screen centre for every gun. |
+| Host bot controls | client (`client/index.html`, `client/js/menus.js`, `client/js/main.js`) | "Bots: N", Add/Remove buttons and an Easy/Normal/Hard segmented control in the host controls; a `BOT` tag in the scoreboard. |
+
+### Files to change
+
+| File | What changes | Why |
+|---|---|---|
+| `shared/constants.js` | `BOT_DIFFICULTY`, `BOT` tuning (stuck timeout, view range) | No magic numbers in the brain |
+| `shared/protocol.js` | 3 new host message types | Host controls |
+| `server/game.js` | bot lifecycle, tick hook, info fields, eviction on join | Spec bots section |
+| `server/transport.js` | none expected: bots never have a socket, and `send()` already ignores unknown ids | — |
+| `client/js/weapon-models.js` | reflex parts, `userData.sight` | Red-dot sight |
+| `client/js/viewmodel.js` | ADS uses `userData.sight` | Dot centred |
+| `client/js/menus.js`, `client/index.html`, `client/style.css`, `client/js/main.js` | bot controls and scoreboard tag | UI |
+| `README.md` | bots and red-dot notes | Docs |
+
+### Tasks
+
+| # | Task | Files | Test first |
+|---|---|---|---|
+| 8.1 | Constants and protocol | `shared/constants.js`, `shared/protocol.js` | Covered by 8.2 tests |
+| 8.2 | Bot lifecycle in `Game`: add/remove/difficulty, host-only, cap, eviction on join, host never a bot, bots cleared when humans leave, `bot` flag in info | `server/game.js`, `test/bots.test.js` | Lifecycle tests |
+| 8.3 | `BotBrain`: sees through open air only, reaction delay per difficulty, aim converges, fires within fire rate, reloads, wanders, unsticks | `server/bots.js`, `test/bots.test.js` | Brain unit tests with a flat map and a wall |
+| 8.4 | Tick integration: bots move via shared physics (never fail `validateMove`), shoot via the human shot path, kill a target within bounded time, faster on Hard | `server/game.js`, `test/bots.test.js` | Integration tests |
+| 8.5 | Reflex sight models and `userData.sight` | `client/js/weapon-models.js`, `test/models.test.js` | Exactly the 7 listed guns have a sight; sight point is above the receiver |
+| 8.6 | Viewmodel ADS alignment from `userData.sight` | `client/js/viewmodel.js`, `test/viewmodel.test.js` | With ADS blend 1, the sight point projects to screen centre for every gun |
+| 8.7 | Host bot controls and scoreboard tag | `client/index.html`, `client/js/menus.js`, `client/js/main.js` | E2E: host adds a bot, it appears on the scoreboard with a BOT tag |
+
+### Parallel vs sequential
+
+| Parallel group | Tasks | Why |
+|---|---|---|
+| A | 8.1→8.4 (server) and 8.5→8.6 (client models) | Independent files |
+
+| Sequential | Depends on | Why |
+|---|---|---|
+| 8.2 | 8.1 | Needs message types |
+| 8.4 | 8.2, 8.3 | Needs lifecycle and brain |
+| 8.6 | 8.5 | Needs `userData.sight` |
+| 8.7 | 8.2 | Needs `bot` info fields |
+
+### Testing plan (maps to spec)
+
+- **Business logic** (`test/bots.test.js`): host-only commands (edge 16), 12-player cap and eviction on human join (edge 14), host never a bot and bots cleared when humans leave (edge 15), unstick after 2 s (edge 17), no shooting through walls, movement passes `validateMove`, Hard kills faster than Easy.
+- **Client models** (`test/models.test.js`, `test/viewmodel.test.js`): the sight set matches the spec, and ADS centres the sight (edge 18).
+- **Integration/E2E** (`test/e2e`): host adds a bot over the real WebSocket and it shows in scores with `bot: true`.
+- Data layer: not applicable (no database).
+
+---
+
+## Phase 9: Tighter dynamic crosshair and real scopes (added 2026-12-10)
+
+**Spec**: user stories 9–10, edge cases 19–20.
+
+| # | Task | Files | Test first |
+|---|---|---|---|
+| 9.1 | `scopeType` (`rifle`/`sniper`) and `zoomLevels` on AUG, SG 553, SSG 08, AWP | `shared/weapons.js`, `test/weapons.test.js` | Scope types and levels match the spec |
+| 9.2 | Continuous movement spread (`moveFactor` 0–1 from speed) | `client/js/weapon-state.js`, `client/js/local-player.js`, `test/weapon-state.test.js` | Half speed sits between still and full; below 1 m/s there is no penalty |
+| 9.3 | Scope state on the local player: `scopeKind`, `scoped(now)`, `zoom(now)`, `cycleZoom()`, reset on unscope/switch/death | `client/js/local-player.js`, `test/local-player.test.js` | Kinds, zooms, wheel cycling, resets |
+| 9.4 | Crosshair: pure `crosshairGap(spread, fov, height)`; 2 px base, 2×6 bars | `client/js/crosshair.js`, `client/js/hud.js`, `client/style.css`, `test/crosshair.test.js` | Gap honest and monotonic, min 2, cap 60 |
+| 9.5 | Scope overlays (rifle and sniper), zoom readout, fade-in, wheel routing in the frame loop | `client/index.html`, `client/style.css`, `client/js/hud.js`, `client/js/main.js` | Visual check (verified by rendered screenshots of each scope and three crosshair states; wheel routing and resets are unit-tested on `LocalPlayer`) |
+
+Sequential: 9.1 → 9.3 → 9.5; 9.2 → 9.4. Server is unchanged (`maxSpread` is unchanged, so validation still holds).
+
+---
+
+## Phase 10: Longer village map with lanes and alleys (added 2026-12-10)
+
+**Spec**: user story 11, map requirements, edge cases 21–22.
+
+| # | Task | Files | Test first |
+|---|---|---|---|
+| 10.1 | Map layout tests: size 128×64, symmetry kept, alleys open along their length, cross alleys connect alley ↔ street, street open end to end, all spawns mutually reachable on foot (walk graph: step up ≤ 1, drop any), reachable second floors and rooftops | `test/map.test.js` | — (these are the tests) |
+| 10.2 | Rewrite `generateMap` with quadrant helpers: spawn yard, back alley, building blocks (two floors + roof), cross alleys, main street with market stalls, central square + fountain | `shared/map.js` | 10.1 |
+| 10.3 | Menu orbit camera centred on the long map; README map description | `client/js/main.js`, `README.md` | Visual check (screenshot) |
+| 10.4 | Bots on the new map: existing real-map movement tests (seeds 1–3) still pass; check wandering covers both halves | `test/bots.test.js` | Existing tests |
+| 10.5 | Review round 1: generator reads one shared `LAYOUT` (cross alleys, bridges, central street derived from the buildings); end-building roofs walled off at the yard end; map exports per-building `descents` (roof → upper floor → ground waypoints) and bots follow them when upstairs; tests for door size, rooftop bridges, border height, every building reachable and walk-back, all spawns walk back, no roof overlook within 12 blocks of yard spawns, bots return to street level | `shared/map.js`, `server/bots.js`, `test/map.test.js`, `test/bots.test.js` | Mutation-checked |
+| 10.6 | First-person arms: weapon models mark `grip`/`support` hand points (knife one-handed); viewmodel attaches forearm + glove boxes there, sleeves in the player's colour (set on join and on scores); tests: gloves on hand points for every gun, forearms leave the screen at hip and ADS, knife one arm, colour change | `client/js/weapon-models.js`, `client/js/viewmodel.js`, `client/js/avatar.js`, `client/js/main.js`, `test/viewmodel.test.js` | Mutation-checked |
+
+Sequential: 10.1 → 10.2 → 10.3/10.4. Server and protocol unchanged (the map is generated from the seed on both sides).

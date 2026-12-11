@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Krund — voxel arena shooter</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game" aria-label="Game view" tabindex="-1"></canvas>
+  <div id="live" class="visually-hidden" aria-live="polite"></div>
+  <div id="toasts" class="global" role="status"></div>
+
+  <!-- Scope mask sits below the HUD (z 15/16 < 20) -->
+  <div id="scope" hidden></div>
+  <div id="scope-reticle" hidden aria-hidden="true"><div class="ring"></div><div class="fine"></div><div class="dot"></div><div id="scope-zoom"></div></div>
+
+  <!-- In-game HUD -->
+  <div id="hud" hidden>
+    <div id="match-panel" class="corner hud-panel"></div>
+    <div id="killfeed" class="corner"></div>
+    <div id="banner" hidden></div>
+    <div id="crosshair"></div>
+    <div id="hitmarker"><div class="hm"></div><div class="hm"></div><div class="hm"></div><div class="hm"></div><div class="center"></div></div>
+    <div id="chat">
+      <div id="chat-log"></div>
+      <form id="chat-form" hidden autocomplete="off">
+        <label for="chat-input" class="label">Say:</label>
+        <input id="chat-input" type="text" maxlength="120">
+        <span class="hint">ENTER send · ESC cancel</span>
+      </form>
+    </div>
+    <div id="hp-panel" class="corner hud-panel">
+      <div class="label">HP</div>
+      <div class="row"><span class="hp-num num">100</span><div class="hpbar"><div class="hpbar__fill" style="width:100%"></div></div></div>
+      <div class="protected-label" hidden>PROTECTED</div>
+    </div>
+    <div id="weapon-panel" class="corner hud-panel"></div>
+    <div id="hint" class="hud-panel"></div>
+    <div id="net-stats" class="num" aria-hidden="true"></div>
+  </div>
+
+  <!-- Damage indicators render above scrims so paused players see they are being shot -->
+  <div id="damage"><div id="vignette"></div></div>
+
+  <!-- 2.1 Main menu -->
+  <section id="menu" class="overlay inset" hidden>
+    <h1 class="game-title">KRUND</h1>
+    <p class="subtitle">voxel arena shooter · LAN</p>
+    <form id="join-form" class="panel menu-panel" autocomplete="off">
+      <div class="field">
+        <label for="name-input">Name</label>
+        <div class="field__row">
+          <input id="name-input" type="text" maxlength="16" placeholder="Player" spellcheck="false">
+          <span id="name-counter" class="counter num">0/16</span>
+        </div>
+      </div>
+      <div class="settings-fields" data-settings="menu"></div>
+      <button id="join-btn" class="btn btn--primary" type="submit">Join match</button>
+    </form>
+    <div id="server-line" class="server-line">SERVER …</div>
+    <div class="controls-hint">
+      <kbd>WASD</kbd> move · <kbd>SPACE</kbd> jump · <kbd>C</kbd> crouch · <kbd>R</kbd> reload ·
+      <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> weapons · <kbd>B</kbd> loadout · <kbd>TAB</kbd> scores · <kbd>ENTER</kbd> chat
+    </div>
+  </section>
+
+  <!-- 2.10 Loading -->
+  <section id="loading" class="overlay overlay--solid" hidden>
+    <div class="game-title">KRUND</div>
+    <div class="label">Building world</div>
+    <div class="loadbar"><div class="loadbar__fill"></div></div>
+  </section>
+
+  <!-- 2.3 Scoreboard -->
+  <section id="scoreboard" class="overlay" hidden aria-label="Scoreboard"></section>
+
+  <!-- 2.4 Pause -->
+  <section id="pause" class="overlay overlay--live inset" hidden aria-labelledby="pause-title">
+    <div class="pause-head">
+      <h2 id="pause-title" class="title">Paused</h2>
+      <span class="danger">· you can still be shot</span>
+    </div>
+    <div class="pause-cols">
+      <div class="panel action-col">
+        <button id="resume-btn" class="btn btn--primary">Resume</button>
+        <button id="pause-loadout-btn" class="btn">Loadout</button>
+        <button id="pause-scores-btn" class="btn">Scoreboard</button>
+        <button id="leave-btn" class="btn btn--ghost">Leave</button>
+      </div>
+      <div class="settings-col">
+        <div class="panel">
+          <div class="panel__title title">Settings</div>
+          <div class="settings-fields" data-settings="pause"></div>
+          <div class="field">
+            <span class="label">Crosshair colour</span>
+            <div id="crosshair-swatches" class="swatches"></div>
+          </div>
+        </div>
+        <div id="host-panel" class="panel host-panel"></div>
+        <div class="panel">
+          <div class="panel__title title">Controls</div>
+          <div class="controls-list">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span>
+            <span><kbd>SPACE</kbd></span><span>Jump (hold to bunny-hop)</span>
+            <span><kbd>C</kbd> / <kbd>CTRL</kbd></span><span>Crouch</span>
+            <span><kbd>LMB</kbd></span><span>Fire (knife: light stab)</span>
+            <span><kbd>RMB</kbd></span><span>Aim / scope (knife: heavy stab)</span>
+            <span><kbd>R</kbd></span><span>Reload</span>
+            <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / wheel / <kbd>Q</kbd></span><span>Switch weapon</span>
+            <span><kbd>B</kbd></span><span>Loadout (deathmatch)</span>
+            <span><kbd>TAB</kbd></span><span>Scoreboard</span>
+            <span><kbd>ENTER</kbd></span><span>Chat</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.5 Loadout -->
+  <section id="loadout" class="overlay overlay--live inset" hidden aria-labelledby="loadout-title">
+    <div class="loadout-head">
+      <h2 id="loadout-title" class="title">Loadout</h2>
+      <span><span id="loadout-when" class="dim">applies next spawn</span> · <kbd>B</kbd> close</span>
+    </div>
+    <div id="loadout-body"></div>
+    <div id="stat-line" class="stat-line"></div>
+  </section>
+
+  <!-- 2.6 Death -->
+  <section id="death" class="overlay" hidden aria-live="polite"></section>
+
+  <!-- 2.7 Match end -->
+  <section id="match-end" class="overlay overlay--heavy inset" hidden></section>
+
+  <!-- 2.8 Disconnected -->
+  <section id="disconnected" class="overlay overlay--heavy inset" hidden>
+    <div class="panel message-panel">
+      <h2 class="title">Disconnected</h2>
+      <p id="disc-reason">The server closed the connection.</p>
+      <p>Reconnecting joins as a new player. Your score for this match resets.</p>
+      <div class="button-row">
+        <button id="reconnect-btn" class="btn btn--primary">Reconnect</button>
+        <button id="to-menu-btn" class="btn btn--ghost">Main menu</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.9 Unsupported -->
+  <section id="unsupported" class="overlay overlay--solid inset" hidden>
+    <div class="panel message-panel">
+      <h2 class="title">KRUND</h2>
+      <p id="unsupported-msg"></p>
+      <p id="unsupported-size" class="num"></p>
+      <div class="button-row"><button id="try-anyway-btn" class="btn btn--ghost" hidden>Try anyway</button></div>
+    </div>
+  </section>
+
+  <!-- WebGL context lost -->
+  <section id="gl-lost" class="overlay overlay--heavy" hidden>
+    <div class="panel message-panel"><h2 class="title">Graphics reset</h2><p>Click to reload the world.</p></div>
+  </section>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

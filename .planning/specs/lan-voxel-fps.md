@@ -2,6 +2,7 @@
 
 **Created**: 2026-12-10
 **Status**: draft
+**Updated**: 2026-12-10: added bots, reflex sights, and the Wi-Fi lag fixes (lag compensation) from play-testing; then a tighter dynamic crosshair and proper rifle/sniper scopes; then a longer 128×64 village map with lanes and alleys
 **Author**: team
 **Epic**: none
 
@@ -28,6 +29,11 @@ Success looks like this:
 4. **DM loadout**: As a Deathmatch player, I want to choose my primary weapon and pistol from a buy-style menu, so I can play the guns I like.
 5. **Arms Race**: As an Arms Race player, I want each kill to give me the next weapon in a fixed ladder. A knife kill on the final level wins the match.
 6. **Feel**: As a player, I want fast, fluid movement (bunny-hop and air-strafe, crouch, step-up on blocks) and crisp hit feedback (hitmarker, headshot sound, killfeed), so it feels like a Krunker-style arena shooter.
+7. **Bots**: As the host testing alone or with one friend, I want to add and remove bots and pick their difficulty from the host menu, so there is someone to fight and the modes can be tried without a full lobby.
+8. **Red dot**: As a player using a modern rifle, SMG, shotgun or LMG, I want a reflex sight whose dot sits exactly on target when I aim down sights, so close and mid-range aiming is faster than with iron sights.
+9. **Crosshair**: As a player, I want a tight crosshair at rest that opens up smoothly as I move faster, jump or spray, so I can read my real accuracy at a glance.
+10. **Scopes**: As an AUG/SG 553 player I want a low-power scope I can actually see through, and as an AWP/SSG 08 player a sniper scope with two zoom levels, so scoped guns feel like scoped guns.
+11. **Map**: As a player, I want a longer map with distinct lanes, cross alleys and buildings I can enter and climb, so fights happen at different ranges and I can flank instead of everyone meeting in one open square.
 
 ## Requirements
 
@@ -75,8 +81,14 @@ Success looks like this:
   - Right mouse button aims down sights or scopes. On the knife it's the heavy stab.
 
 **World (voxel, Minecraft-inspired look)**
-- A 64×24×64 block arena, generated from a seed with mirror symmetry so it's fair. The same seed gives the same map on the server and on every client.
-  - Corner houses with roofs you can walk on, a raised central plaza with tunnels underneath, bunkers along the walls, cover walls, crates and trees.
+- A 128×24×64 block village (twice as long as it is wide), generated from a seed with mirror symmetry on both axes so it's fair. The same seed gives the same map on the server and on every client. Layout along the length:
+  - **Spawn yards** at both short ends: open yards against the border wall, with low walls, crates and a tree for cover, open to the street and both alleys.
+  - **Main street** down the middle, about 22 blocks wide, with a row of market stalls along its centre line that splits it into two sub-lanes.
+  - **Back alleys** along both long walls, 4 blocks wide, with crates and nooks for close-range fights.
+  - **Building rows** between the street and each alley, split by 3-wide **cross alleys** that connect alley ↔ street. Buildings are enterable, have a second floor with windows onto the street, and stairs to a walkable rooftop with a parapet. Plank bridges join neighbouring rooftops. The end buildings' roofs, which face the spawn yards, are walled off at the yard end and have a solid 2-high parapet so nobody can camp the spawns from above.
+  - **Central square** where a wide cross street cuts through both building rows, with a raised fountain platform as the mid-map landmark.
+- Every spawn point can walk to every other spawn point and back (stepping up at most one block, dropping any height). Every building's upper floor and roof is reachable, and you can walk back down from both.
+- Bots that wander upstairs with nobody to fight follow the stairs back down to street level.
 - Procedural pixel-art textures drawn on a canvas atlas: grass, dirt, stone, cobble, planks, log, leaves, brick, sand, stone brick, bedrock, crate. No image files.
 - Face-culled world mesh with per-face shading and vertex ambient occlusion. Nearest-neighbour filtering. Fog.
 
@@ -110,6 +122,50 @@ Success looks like this:
 - **Effects**: tracers, muzzle flash, impact particles (block-coloured for walls, red for players), and bullet-hole decals (capped).
 - All JS, including Three.js, is served from the host. No CDN, no web fonts.
 
+**Bots (server-side, for testing)**
+- The host can **Add bot** and **Remove bot** from the pause menu's host controls, and choose a difficulty: **Easy / Normal / Hard** (default Normal). The difficulty applies to all bots immediately.
+- Bots are server-side players. They go through the same game rules as humans: spawn, damage, kills, Arms Race promotion, Deathmatch loadouts, respawn and spawn protection. Other clients see them as normal players in snapshots, named `BOT <Name>` and marked `bot: true` in the scoreboard.
+- Bot slots count toward the 12-player limit. When a human joins a full server that has bots, one bot is removed to make room. Bots never block a human from joining.
+- Behaviour:
+  - Bots wander between spawn points and open areas without walking through walls, using the same physics as players.
+  - They turn toward the nearest visible enemy (line of sight via the voxel raycast) after a reaction delay, aim with an error that shrinks while tracking, fire within the weapon's real fire rate, reload when empty, and strafe while fighting.
+  - Bot shots go through the same validation and hit resolution as human shots.
+- Difficulty table:
+
+  | | Easy | Normal | Hard |
+  |---|---|---|---|
+  | Reaction delay | 700 ms | 400 ms | 220 ms |
+  | Aim error | 6° | 3° | 1.2° |
+  | Strafes in fights | no | yes | yes, and jumps |
+
+- When the host leaves, host status never passes to a bot. Bots are removed when no humans remain, so an empty server does not keep simulating.
+
+**Reflex (red-dot) sights**
+- These guns have an original reflex sight model on top in place of iron sights: M4A4, FAMAS, UMP-45, MP9, P90, XM1014, Negev.
+- AK-47, Galil AR, Nova and MAC-10 keep iron sights. AUG, SG 553, SSG 08 and AWP keep their scopes. Pistols are unchanged.
+- In first person, aiming down sights centres the red dot exactly on the screen centre (the crosshair hides while aiming, as before). The dot is bright and unlit, so it stays visible in shade.
+- Gameplay stats (zoom, spread) don't change. This is a sight picture improvement only.
+
+**Crosshair**
+- At rest the gap is 2 px and each bar is 2×6 px, so it is about half its previous size.
+- The gap is the weapon's real spread in pixels (the cone half-angle at the current FOV) plus that 2 px base. It eases toward its target in about 60 ms and is capped at 60 px.
+- Movement inaccuracy scales with horizontal speed. Below 1 m/s there is none. From there it rises linearly until full walk speed, where the full `moveSpread` applies. The crosshair therefore grows with speed instead of jumping between two sizes, and the shots fired use the same value as the crosshair shows.
+
+**Scopes**
+- **Rifle scope (AUG, SG 553)**:
+  - Holding right mouse for 120 ms shows a low-power scope view at 2× zoom.
+  - The view is a circular lens of 34vh radius inside a thick dark scope housing, with the rest of the screen black.
+  - The reticle is an original thin circle with a centre dot in the crosshair colour.
+  - The gun model is hidden while scoped. Spread stays the gun's aim-down-sights spread (unchanged gameplay).
+- **Sniper scope (SSG 08, AWP)**:
+  - Holding right mouse for 120 ms scopes in. The lens is 45vh radius with edge shading toward the rim.
+  - The reticle is an original duplex: thick outer posts, with fine lines in the centre 12vh.
+  - There are two zoom levels: SSG 08 4× / 8×, AWP 4.5× / 10×. The mouse wheel switches level while scoped (instead of switching weapons), and a small "4.5×" readout sits under the lens.
+  - The level resets to the first one when you unscope, switch weapons or die. Unscoped inaccuracy is unchanged.
+- Mouse sensitivity is scaled by the zoom, as it already is, so aim feels the same at every level.
+- The scope-in fades in over 80 ms. It is instant with `prefers-reduced-motion`.
+- The HUD panels stay above the scope mask, as before.
+
 ### Nice-to-have
 - Kill streak announcements ("Double kill").
 - Spectating your killer during the respawn delay.
@@ -119,9 +175,10 @@ Success looks like this:
 ### Out of scope (v1)
 - Placing or breaking blocks. The map is static.
 - Grenades, armor, money or an economy.
-- Bots or AI players.
+- Bot navigation meshes or path-finding beyond simple line-of-sight wandering. Bots that play the objective intelligently. Bots in a separate process.
 - Teams or Team Deathmatch.
-- Play over the internet, matchmaking, accounts, lag compensation (rewinding hitboxes), persistent stats or a database.
+- Play over the internet, matchmaking, accounts, persistent stats or a database.
+- *(Lag compensation was originally out of scope. It was added after Wi-Fi play-testing and is bounded to a 300 ms rewind.)*
 - Mobile or touch controls.
 - Anything from Counter-Strike's or Minecraft's actual art, maps, sounds or branding. Those games are genre inspiration only.
 
@@ -131,8 +188,8 @@ No database. Match state is in memory on the server and resets when the server r
 
 | Entity | Fields |
 |---|---|
-| Player (server) | `id`, `name`, `color`, `x/y/z`, `yaw/pitch`, `crouch`, `on_ground`, `hp`, `alive`, `kills`, `deaths`, `level`, `weapons[]`, `active_weapon`, `ammo{weapon:{mag,reserve}}`, `reload_ends_at`, `next_fire_at`, `spawn_seq`, `spawned_at`, `protected_until`, `fired_since_spawn`, `pending_loadout`, `ping`, `joined_at` |
-| Match | `mode`, `state` (`playing`/`ended`), `ends_at`, `winner_id`, `restart_at`, `host_id`, `seed` |
+| Player (server) | `id`, `bot`, `name`, `color`, `x/y/z`, `yaw/pitch`, `crouch`, `on_ground`, `hp`, `alive`, `kills`, `deaths`, `level`, `weapons[]`, `active_weapon`, `ammo{weapon:{mag,reserve}}`, `reload_ends_at`, `next_fire_at`, `spawn_seq`, `spawned_at`, `protected_until`, `fired_since_spawn`, `pending_loadout`, `ping`, `joined_at` |
+| Match | `mode`, `state` (`playing`/`ended`), `ends_at`, `winner_id`, `restart_at`, `host_id`, `seed`, `bot_difficulty` (`easy`/`normal`/`hard`) |
 
 ## API Changes
 
@@ -154,6 +211,9 @@ No database. Match state is in memory on the server and resets when the server r
 | `chat` | `{ text }` | Max 120 chars. |
 | `host_set_mode` | `{ mode }` | Host only. Restarts the match. |
 | `host_restart` | `{}` | Host only. |
+| `host_add_bot` | `{}` | Host only. Ignored when the server is full. |
+| `host_remove_bot` | `{}` | Host only. Removes the most recently added bot. |
+| `host_bot_difficulty` | `{ difficulty }` | Host only. `easy`, `normal` or `hard`; anything else is ignored. |
 | `pong` | `{ server_time }` | Echo of the server ping. |
 
 **Server → Client**
@@ -189,15 +249,18 @@ There's no React/Next app. The client is plain ES modules plus Three.js, served 
   - `textures.js`, `world.js`
   - `local-player.js`, `remote-players.js`, `viewmodel.js`, `weapon-models.js`
   - `effects.js`, `audio.js`, `hud.js`, `menus.js`, `settings.js`
+- `server/bots.js`: bot brain (perception, aim, wander, difficulty), driven by the game tick.
 
 **Screens and behaviour**
 - **Main menu**: name input (pre-filled from storage), sensitivity/FOV/volume sliders, Join button. Join is disabled while connecting. An error is shown if the server can't be reached.
 - **In game**: clicking the canvas locks the pointer. Losing the lock opens the pause menu, and the player stays in the world and can be shot.
 - **Pause menu**: Resume and settings. The host also sees a mode select and a Restart button. Everyone else sees "Host: <name>".
+  - **Bots (host only)**, under the mode select: a "Bots: N" count, **Add bot** and **Remove bot** buttons, and an Easy / Normal / Hard segmented control (same component as the mode select). Add is disabled at 12 players, and Remove when there are no bots. Non-hosts see "Bots: N (Normal)" as text.
 - **Loadout (B, Deathmatch only)**: a grid of primaries and pistols. The current pick is highlighted. A toast confirms whether the change applies now or on the next spawn.
-- **Scoreboard (hold Tab)**: rank, name, kills, deaths (and level in Arms Race), ping. The host is marked and the local player's row is highlighted.
+- **Scoreboard (hold Tab)**: rank, name, kills, deaths (and level in Arms Race), ping. Bot rows show a `BOT` tag in place of ping. The host is marked and the local player's row is highlighted.
 - **Death screen**: "Killed by <name> with <weapon> (headshot)" with a respawn countdown. The camera turns toward the killer.
 - **Match end**: winner banner, final scoreboard, "Next match in N".
+- **Aim down sights with a red-dot gun**: the sight's frame surrounds the screen centre and the red dot sits on it. The rest of the ADS behaviour is unchanged.
 - **Chat**: Enter opens it, Enter sends, Esc cancels. Movement is disabled while typing. Text is rendered with `textContent`, never `innerHTML`.
 
 ## Edge Cases
@@ -214,7 +277,16 @@ There's no React/Next app. The client is plain ES modules plus Three.js, served 
 10. **A player joins during match-end**: they see the results screen and spawn when the next match starts.
 11. **Only one player connected**: the game is playable (practice movement and guns). The timer still runs.
 12. **The WebSocket drops**: a "Disconnected" overlay with a Reconnect button. The server removes the player immediately.
-13. **A 13th player tries to join**: the server rejects them with `{ type: "error", code: "server_full" }`, and the menu shows "Server is full (12/12)".
+13. **A 13th player joins 12 humans**: the server rejects them with `{ type: "error", code: "server_full" }`, and the menu shows "Server is full (12/12)".
+14. **A human joins a full server that has bots**: the newest bot leaves (`left` is broadcast) and the human gets its slot.
+15. **The host leaves and only bots remain**: all bots are removed. If other humans remain, host passes to the oldest human, never to a bot.
+16. **Invalid bot commands**: a non-host sending `host_add_bot`, an unknown difficulty, or removing when there are no bots is ignored.
+17. **Bot stuck against a wall or in a corner**: it picks a new wander target after 2 s without progress.
+18. **Switching to a red-dot gun while aiming down sights**: the sight picture follows the new gun's dot height, with no jump of the crosshair.
+19. **Wheel while scoped on a gun with one zoom level (AUG, SG 553)**: nothing happens. It does not switch weapons either, so a scroll doesn't drop you out of the scope.
+20. **Reloading while scoped**: the scope closes, as aiming already does during a reload, and the zoom level resets.
+21. **Spawning on a rooftop or inside a building**: spawns are only at street level (any 3×3 open ground with headroom, including building ground floors), never on rooftops or stall canopies, so nobody spawns somewhere unreachable or camps a roof spawn. Every spawn must be reachable on foot.
+22. **Longer map and render distance**: fog starts at 60 and ends at 140 blocks, so the far end of the 128-block street fades out rather than popping in.
 
 ## Testing Criteria
 
@@ -222,6 +294,7 @@ There's no React/Next app. The client is plain ES modules plus Three.js, served 
 
 Shared logic:
 - The map generator is deterministic (same seed gives the same bytes), symmetric, and has at least 40 spawn points, all standing on solid ground with headroom.
+- Map layout: 128×64; both back alleys are open corridors along the whole building section; each cross alley connects its alley to the main street; the main street is open from one spawn yard to the other; every spawn can reach every other spawn on foot; at least one building per quadrant has a reachable second floor and rooftop.
 - Physics: a body falls and lands on the ground, can't pass through walls, steps up 1 block, and doesn't step up 2 blocks. Crouching lowers the height, and standing up is blocked under a ceiling.
 - Raycast: the voxel ray hits the expected block and normal. Headshot vs bodyshot is classified correctly. Walls block shots.
 
@@ -233,6 +306,10 @@ Server game logic:
 - Deathmatch: the frag limit ends the match, and an expired timer picks the leader.
 - Host reassignment works, and only the host can change the mode.
 - Movement validation rejects a teleport.
+- Bots: only the host can add or remove them and set difficulty. They respect the 12-player cap and are replaced by joining humans. Host status never goes to a bot, and bots are removed when no humans remain. A bot that sees a target shoots it dead within a bounded time (faster on Hard than Easy). A bot never shoots through walls. Bot movement never fails the server movement check.
+- Crosshair: the gap at rest is the minimum, rises with speed, and rises further in the air and while spraying. Spread is continuous in speed, with half speed sitting between standing and full speed.
+- Scopes: AUG/SG 553 are rifle scopes and SSG 08/AWP are sniper scopes. The zoom levels are correct. The wheel cycles levels only while scoped. The level resets on unscope or weapon switch.
+- Reflex sights: exactly the listed guns have a sight. The model's sight point is the point the ADS camera centres on.
 
 Integration:
 - A real server plus 2 `ws` clients: join, receive `welcome`/`snapshot`, one shoots the other to death, `kill` is broadcast, and the victim respawns.
@@ -243,6 +320,7 @@ Integration:
 - Play both modes end to end, including the host mode switch.
 - Check the pause and loadout menus, the scoreboard and chat.
 - Confirm 60 FPS.
+- Add 6 bots on each difficulty and play both modes against them. Aim down sights with every red-dot gun and check the dot sits on the crosshair point.
 
 ## Dependencies
 
