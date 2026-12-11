@@ -1,0 +1,5 @@
+# Spartan AI config (contains API keys)
+.spartan/ai.env
+
+node_modules/
+.worktrees/

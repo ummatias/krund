@@ -1,0 +1,16 @@
+{
+  "name": "krund",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voxel LAN FPS — deathmatch and arms race in the browser",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  }
+}
